@@ -1,6 +1,6 @@
 # LongCat for Agent2API
 
-An independent **WASM provider plugin** that connects Meituan LongCat to Agent2API. It provides OpenAI-compatible chat forwarding, online model discovery, and optional web-session usage snapshots.
+An independent **WASM provider plugin** that connects Meituan LongCat to Agent2API. It provides OpenAI-compatible chat forwarding, online model discovery, and optional web-session usage snapshots (reported in k units).
 
 ## Features
 
@@ -8,6 +8,7 @@ An independent **WASM provider plugin** that connects Meituan LongCat to Agent2A
 - **OpenAI-compatible chat** through `/openai/v1/chat/completions`, including SSE streaming and non-stream responses.
 - **Online model catalog** via `/openai/v1/models`.
 - **Optional quota snapshots** for the active Token pack and fuel packages, including available capacity, usage, and expiry information.
+- **Quota in k units**: readings are always in k (thousands of tokens) — numeric fields are divided by 1000, the unit label is `k Token`, and display strings carry the suffix too (`9165.49k / 10000k Token`). No 万/亿 magnitude words. Remaining percentages still use the raw upstream token counts.
 - **Separate credential scopes**: the API Key is sent only to `api.longcat.chat`; the optional web Cookie is used only for LongCat's web usage endpoints.
 - **Bounded responses, error classification, and credential redaction** using the Agent2API WASM SDK.
 - **No executable web UI**, WASI, native subprocesses, host filesystem access, or automatic credential discovery.
@@ -62,7 +63,7 @@ Tags matching `v*` run the [release workflow](.github/workflows/wasm-release.yml
 
 - Package ID: `longcat-agent2api`
 - Provider ID: `longcat`
-- Package version: `0.1.0`
+- Package version: `0.1.1`
 - ABI: `1`
 - Network allowlist: `https://api.longcat.chat`, `https://longcat.chat`, and `https://www.longcat.chat`
 

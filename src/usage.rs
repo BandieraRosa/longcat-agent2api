@@ -1,4 +1,8 @@
 //! 额度：Token 包（主读数）+ 加油包（带到期）。读不到的字段不补零，两类都读不到就报错而不是显示零余额。
+//!
+//! 额度一律以 **k（千 Token）** 为单位：读数按 ÷1000 写进数值字段，单位串统一是
+//! [`UNIT`]，展示串也带 `k` —— 不再用「万 / 亿」这种隐含量级词。换算只发生在输出层，
+//! 剩余比例仍按上游给的原始 Token 算，单位变化不改变量级判断。
 
 use agent2api_wasm_sdk::{self as sdk, json, Error, Result, Value};
 
@@ -6,27 +10,18 @@ use crate::{account, util, web, PROVIDER_ID};
 
 const NO_COOKIE: &str = "未填写网页 Cookie，读不到额度：LongCat 的 API Key 查不了额度，请在账号里补上 longcat.chat 的登录 Cookie";
 
-fn rounded(value: f64, digits: usize) -> String {
-    let text = if digits == 2 { format!("{:.2}", value) } else { format!("{:.1}", value) };
-    text.trim_end_matches('0').trim_end_matches('.').to_string()
+/// 额度单位：k（千 Token）。数值字段是 k 数，比如 1000 万 Token 报成 10000。
+const UNIT: &str = "k Token";
+
+/// Token 数 → k 数，保留两位小数（9 165 488 → 9165.49）。
+fn kilo(value: f64) -> f64 {
+    (value / 1000.0 * 100.0).round() / 100.0
 }
 
-fn tokens(value: f64) -> String {
-    if value >= 1e8 {
-        format!("{} 亿", rounded(value / 1e8, 2))
-    } else if value >= 1e4 {
-        format!("{} 万", rounded(value / 1e4, 1))
-    } else {
-        let plain = (value.round() as i64).to_string();
-        let mut grouped = String::new();
-        for (index, ch) in plain.chars().rev().enumerate() {
-            if index > 0 && index % 3 == 0 && ch.is_ascii_digit() {
-                grouped.push(',');
-            }
-            grouped.push(ch);
-        }
-        grouped.chars().rev().collect()
-    }
+/// Token 数 → 带 k 的展示串（9 165 488 → `9165.49k`），尾随零去掉。
+fn ktext(value: f64) -> String {
+    let text = format!("{:.2}", value / 1000.0);
+    format!("{}k", text.trim_end_matches('0').trim_end_matches('.'))
 }
 
 /// 到期时间：Unix 秒 / 毫秒、RFC3339、或控制台的「YYYY-MM-DD HH:mm:ss」（按北京时间）。
@@ -73,7 +68,7 @@ pub fn query() -> Result<Value> {
     let cookie = account::cookie(&record["secret"]);
     if cookie.is_empty() {
         return Ok(json!({
-            "provider": PROVIDER_ID, "unit": "tokens", "windows": [], "available": null,
+            "provider": PROVIDER_ID, "unit": UNIT, "windows": [], "available": null,
             "note": NO_COOKIE, "warnings": [NO_COOKIE],
         }));
     }
@@ -164,14 +159,15 @@ pub fn query() -> Result<Value> {
         let used = used.unwrap_or(0.0);
         let left = (total - used).max(0.0);
         windows.push(json!({
-            "label": primary_label, "window": "tokens", "key": "tokens", "unit": "tokens",
-            "amount": used, "remaining": left, "limit": total, "remainingPercent": percent(left, total),
+            "label": primary_label, "window": "tokens", "key": "tokens", "unit": UNIT,
+            "amount": kilo(used), "remaining": kilo(left), "limit": kilo(total),
+            "remainingPercent": percent(left, total),
             "resetsAt": null,
-            "display": format!("剩余 {} / 共 {} Token（已用 {}）", tokens(left), tokens(total), tokens(used)),
+            "display": format!("剩余 {} / 共 {} Token（已用 {}）", ktext(left), ktext(total), ktext(used)),
         }));
         sources.push(json!({
-            "id": "tokens", "provider": PROVIDER_ID, "label": primary_label, "unit": "tokens",
-            "remaining": left, "total": total, "used": used,
+            "id": "tokens", "provider": PROVIDER_ID, "label": primary_label, "unit": UNIT,
+            "remaining": kilo(left), "total": kilo(total), "used": kilo(used),
         }));
         available += left;
     }
@@ -179,15 +175,15 @@ pub fn query() -> Result<Value> {
         let reset = fuel_reset.filter(|at| *at > sdk::now());
         let when = reset.map(|at| format!("，最早 {} 到期", month_day(at))).unwrap_or_default();
         windows.push(json!({
-            "label": "加油包", "window": "fuel", "key": "fuel", "unit": "tokens",
-            "amount": fuel_used, "remaining": fuel_left, "limit": fuel_total,
+            "label": "加油包", "window": "fuel", "key": "fuel", "unit": UNIT,
+            "amount": kilo(fuel_used), "remaining": kilo(fuel_left), "limit": fuel_total.map(kilo),
             "remainingPercent": fuel_total.and_then(|total| percent(fuel_left, total)),
             "resetsAt": reset,
-            "display": format!("剩余 {} Token（{} 个包{}）", tokens(fuel_left), fuel_count, when),
+            "display": format!("剩余 {} Token（{} 个包{}）", ktext(fuel_left), fuel_count, when),
         }));
         sources.push(json!({
-            "id": "fuel", "provider": PROVIDER_ID, "label": "加油包", "unit": "tokens",
-            "remaining": fuel_left, "total": fuel_total, "used": fuel_used,
+            "id": "fuel", "provider": PROVIDER_ID, "label": "加油包", "unit": UNIT,
+            "remaining": kilo(fuel_left), "total": fuel_total.map(kilo), "used": kilo(fuel_used),
         }));
         available += fuel_left;
     }
@@ -198,12 +194,34 @@ pub fn query() -> Result<Value> {
 
     let user_name = web::display_name(&user);
     let mut result = json!({
-        "provider": PROVIDER_ID, "unit": "tokens", "windows": windows,
-        "available": available.round() as i64, "quotaSources": sources, "warnings": warnings,
+        "provider": PROVIDER_ID, "unit": UNIT, "windows": windows,
+        "available": kilo(available), "quotaSources": sources, "warnings": warnings,
         "subscription": { "planName": "LongCat", "status": "active" },
     });
     if !user_name.is_empty() {
         result["user"] = json!(user_name);
     }
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{kilo, ktext};
+
+    #[test]
+    fn kilo_reports_thousands_of_tokens() {
+        assert_eq!(kilo(9_165_488.0), 9165.49);
+        assert_eq!(kilo(10_000_000.0), 10_000.0);
+        assert_eq!(kilo(834_512.0), 834.51);
+        assert_eq!(kilo(0.0), 0.0);
+    }
+
+    #[test]
+    fn ktext_says_k_explicitly() {
+        assert_eq!(ktext(9_165_488.0), "9165.49k");
+        assert_eq!(ktext(10_000_000.0), "10000k");
+        assert_eq!(ktext(834_512.0), "834.51k");
+        assert_eq!(ktext(500.0), "0.5k");
+        assert_eq!(ktext(0.0), "0k");
+    }
 }

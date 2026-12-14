@@ -1,6 +1,6 @@
 # LongCat for Agent2API
 
-独立 **WASM 提供商插件**，将美团 LongCat 接入 Agent2API，支持 OpenAI 兼容对话、在线模型目录，以及可选的网页登录额度快照。
+独立 **WASM 提供商插件**，将美团 LongCat 接入 Agent2API，支持 OpenAI 兼容对话、在线模型目录，以及可选的网页登录额度快照（以 k 为单位）。
 
 ## 功能
 
@@ -8,6 +8,7 @@
 - **OpenAI 兼容对话**：通过 `/openai/v1/chat/completions` 转发，支持 SSE 流式及非流式响应。
 - **在线模型目录**：通过 `/openai/v1/models` 拉取。
 - **可选额度快照**：当前生效 Token 包与加油包的剩余额度、已用量及到期信息。
+- **额度以 k 为单位**：读数一律按 k（千 Token）给出 —— 数值字段按 ÷1000 写入、单位串是 `k Token`、展示串也带 k（`剩余 9165.49k / 共 10000k Token`），不再用「万 / 亿」这类隐含量级词。剩余比例仍按上游原始 Token 计算。
 - **凭据分域**：API Key 仅发送到 `api.longcat.chat`；可选网页 Cookie 仅用于 LongCat 网页额度接口。
 - **限制响应大小、错误分类与凭据脱敏**：全部使用 Agent2API WASM SDK。
 - **不携带可执行网页**，不使用 WASI、本机进程、宿主文件系统或隐式本机凭据读取。
@@ -62,7 +63,7 @@ cargo build --locked --release --target wasm32-unknown-unknown
 
 - 包 ID：`longcat-agent2api`
 - Provider ID：`longcat`
-- 包版本：`0.1.0`
+- 包版本：`0.1.1`
 - ABI：`1`
 - 网络白名单：`https://api.longcat.chat`、`https://longcat.chat`、`https://www.longcat.chat`
 
