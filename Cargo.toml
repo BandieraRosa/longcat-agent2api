@@ -1,0 +1,22 @@
+[package]
+name = "longcat-agent2api"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+description = "Agent2API provider plugin for LongCat (Meituan): OpenAI-compatible chat passthrough plus web-session usage query"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+agent2api-wasm-sdk = { git = "https://github.com/ProvidersPlugin/Agent2Providers", branch = "beta" }
+serde_json = "1"
+sha2 = "0.10"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

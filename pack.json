@@ -1,0 +1,14 @@
+{
+  "id": "longcat-agent2api",
+  "name": "LongCat",
+  "description": "接入美团 LongCat 的 OpenAI 兼容 API：API Key 对话透传与模型目录，可选填写网页登录 Cookie 以在账号卡片上显示 Token 包与加油包额度。",
+  "version": "0.1.0",
+  "protocol": 1,
+  "provider_category": "agent",
+  "providers": [
+    { "id": "longcat", "label": "LongCat", "order": 1, "default_enabled": true }
+  ],
+  "entry": { "wasm32-unknown-unknown": "longcat.wasm" },
+  "icons": "assets",
+  "homepage": "https://github.com/BandieraRosa/longcat-agent2api"
+}

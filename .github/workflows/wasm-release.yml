@@ -1,0 +1,54 @@
+name: wasm-release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Build WASM
+        run: cargo build --locked --release --target wasm32-unknown-unknown
+
+      - name: Package plugin
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./pack.json').version")"
+          id="$(node -p "require('./pack.json').id")"
+          test "v$version" = "$GITHUB_REF_NAME"
+          package="$id-$version-wasm32-unknown-unknown.zip"
+          rm -rf dist release
+          mkdir -p dist release
+          cp target/wasm32-unknown-unknown/release/longcat_agent2api.wasm dist/longcat.wasm
+          cp pack.json wasm.json LICENSE THIRD_PARTY_NOTICES.md dist/
+          cp -R assets licenses dist/
+          (cd dist && zip -q -r "../release/$package" pack.json wasm.json longcat.wasm assets licenses LICENSE THIRD_PARTY_NOTICES.md)
+          (cd release && sha256sum "$package" > "$package.sha256")
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: longcat-agent2api-wasm
+          path: release/*
+          if-no-files-found: error
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: LongCat for Agent2API ${{ github.ref_name }}
+          body_path: RELEASE_NOTES.md
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: release/*
+          fail_on_unmatched_files: true
