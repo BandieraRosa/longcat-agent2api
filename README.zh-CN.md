@@ -63,7 +63,7 @@ cargo build --locked --release --target wasm32-unknown-unknown
 
 - 包 ID：`longcat-agent2api`
 - Provider ID：`longcat`
-- 包版本：`0.1.1`
+- 包版本：`0.1.2`
 - ABI：`1`
 - 网络白名单：`https://api.longcat.chat`、`https://longcat.chat`、`https://www.longcat.chat`
 

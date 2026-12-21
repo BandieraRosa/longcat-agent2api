@@ -63,7 +63,7 @@ Tags matching `v*` run the [release workflow](.github/workflows/wasm-release.yml
 
 - Package ID: `longcat-agent2api`
 - Provider ID: `longcat`
-- Package version: `0.1.1`
+- Package version: `0.1.2`
 - ABI: `1`
 - Network allowlist: `https://api.longcat.chat`, `https://longcat.chat`, and `https://www.longcat.chat`
 
