@@ -193,6 +193,15 @@ pub fn classify(status: u16, body: &Value) -> Value {
             "status": 402,
         });
     }
+    if status == 403 && is_quota(&haystack) {
+        return json!({
+            "kind": "quota_limited",
+            "reset_at": reset_at(body),
+            "message": message,
+            "upstream_code": upstream_code,
+            "status": 403,
+        });
+    }
     if status == 401 || status == 403 || (status == 200 && is_auth(&haystack)) {
         return json!({
             "kind": "token_expired",
@@ -331,5 +340,89 @@ mod tests {
         assert_eq!(stream_status(&json!({ "error": { "message": "invalid api key" } })), 401);
         assert_eq!(stream_status(&json!({ "error": { "code": 503, "message": "down" } })), 503);
         assert_eq!(stream_status(&json!({ "error": { "message": "other" } })), 502);
+    }
+
+    #[test]
+    fn classify_distinguishes_403_quota_from_auth() {
+        assert_eq!(
+            classify(
+                403,
+                &json!({
+                    "error": { "message": "API key quota exceeded", "code": "40301" },
+                    "reset_at": 1797833999000_i64,
+                })
+            ),
+            json!({
+                "kind": "quota_limited",
+                "reset_at": 1797833999000_i64,
+                "message": "API key quota exceeded",
+                "upstream_code": 40301,
+                "status": 403,
+            })
+        );
+        assert_eq!(
+            classify(403, &json!({ "error": { "message": "Insufficient permissions" } })),
+            json!({
+                "kind": "token_expired",
+                "message": "Insufficient permissions",
+            })
+        );
+        assert_eq!(
+            classify(403, &json!({ "error": { "message": "insufficient balance" } }))["kind"],
+            "quota_limited"
+        );
+    }
+
+    #[test]
+    fn classify_preserves_plain_string_body() {
+        assert_eq!(
+            classify(403, &json!("  quota exceeded  ")),
+            json!({
+                "kind": "quota_limited",
+                "reset_at": null,
+                "message": "quota exceeded",
+                "upstream_code": null,
+                "status": 403,
+            })
+        );
+        assert_eq!(
+            classify(403, &json!("access denied")),
+            json!({
+                "kind": "token_expired",
+                "message": "access denied",
+            })
+        );
+        assert_eq!(
+            classify(502, &json!("upstream timeout")),
+            json!({
+                "kind": "fatal",
+                "status": 502,
+                "message": "upstream timeout",
+                "upstream_code": null,
+            })
+        );
+    }
+
+    #[test]
+    fn classify_detects_content_blocked() {
+        for phrase in [
+            "blocked by security policy",
+            "unapproved channel",
+            "illegal api invocation",
+        ] {
+            assert_eq!(
+                classify(400, &json!({ "error": { "message": phrase } })),
+                json!({
+                    "kind": "content_blocked",
+                    "status": 400,
+                    "message": phrase,
+                    "upstream_code": null,
+                })
+            );
+        }
+        assert_eq!(
+            classify(200, &json!({ "error": { "message": "blocked by security policy" } }))["kind"],
+            "fatal"
+        );
     }
 }
