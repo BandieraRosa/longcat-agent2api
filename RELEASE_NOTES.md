@@ -1,10 +1,10 @@
 ## 核心更新
 
-1. 修复：`classify` RPC 改按宿主 `ErrorClass` 封闭四档契约（`quota_limited` / `token_expired` / `content_blocked` / `fatal`）返回，并补全 `message`、`upstream_code`、`reset_at` 字段。此前返回的 `quota` / `rate_limit` / `auth` / `transient` / `upstream` 无法被宿主解析，会导致上游错误原文丢失且额度/限流错误不触发账号冷却轮换。
+1. 修复：区分 HTTP `403` 额度超限（`quota_limited` / `quota_exhausted`）与真实鉴权失效（`token_expired` / `login_required`），避免额度耗尽误触发掉线告警。
+2. 修复：在 `chat.rs` 中新增有界 `SseTracker`，仅在已见非空 `finish_reason`、无错误帧且确实缺 `data: [DONE]` 时于 EOF 安全补发终态帧；对真实中断或错误流绝不伪造成功终态。
 
 ## 其他更新
 
-1. 修复：`detail()` 兼容纯字符串非 JSON 错误体与 `errorMsg` 字段；`error_code()` 补 `body["code"]` 兜底；`upstream_code()` 兼容 `upstreamCode` / `upstream_code` / 数字字符串 `code`；`reset_at()` 仅透传合法毫秒时间戳。
-2. 修复：收紧额度关键词判定（避免 `403` 权限不足或参数不足被误判为额度错误），补齐内容策略拦截 `content_blocked` 判定与 `200` 流式错误帧鉴权/限流归类。
-3. 更新：README 清单版本同步；新增 3 项错误分类与解析单测（共 5 项）。
-4. 版本：0.1.1 → 0.1.2
+1. 修复：保留非 JSON 上游错误响应原文，避免网关丢失排障信息。
+2. 更新：单测覆盖扩展至 12 项；清单与中英文 README 版本同步。
+3. 版本：0.1.2 → 0.1.3
