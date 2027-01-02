@@ -19,6 +19,9 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
 
+      - name: Run tests
+        run: cargo test --locked
+
       - name: Build WASM
         run: cargo build --locked --release --target wasm32-unknown-unknown
 

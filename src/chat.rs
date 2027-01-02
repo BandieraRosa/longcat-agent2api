@@ -197,6 +197,66 @@ fn has_event_boundary(buffer: &[u8]) -> bool {
         || buffer.windows(4).any(|quad| quad == b"\r\n\r\n")
 }
 
+fn whole_json_chunks(value: &Value, fallback_id: &str) -> Vec<Value> {
+    let Some(choices) = value["choices"].as_array() else {
+        return vec![value.clone()];
+    };
+    let has_message_choice = choices
+        .iter()
+        .any(|choice| choice["message"].is_object() && choice.get("delta").is_none());
+    if !has_message_choice {
+        return vec![value.clone()];
+    }
+    let base = json!({
+        "id": value["id"].as_str().unwrap_or(fallback_id),
+        "object": "chat.completion.chunk",
+        "created": value["created"],
+        "model": value["model"],
+    });
+    let mut first_choices = Vec::with_capacity(choices.len());
+    let mut last_choices = Vec::with_capacity(choices.len());
+    for (idx, choice) in choices.iter().enumerate() {
+        let index = choice["index"].as_u64().unwrap_or(idx as u64);
+        let message = &choice["message"];
+        let mut delta = json!({
+            "role": message["role"].as_str().unwrap_or("assistant"),
+        });
+        if let Some(content) = message["content"].as_str() {
+            delta["content"] = json!(content);
+        } else if !message["tool_calls"].is_array() {
+            delta["content"] = json!("");
+        }
+        if let Some(reasoning) = message["reasoning_content"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .or_else(|| message["reasoning"].as_str().filter(|s| !s.is_empty()))
+        {
+            delta["reasoning_content"] = json!(reasoning);
+        }
+        if let Some(tool_calls) = message["tool_calls"].as_array().filter(|a| !a.is_empty()) {
+            delta["tool_calls"] = json!(tool_calls);
+        }
+        first_choices.push(json!({
+            "index": index,
+            "delta": delta,
+            "finish_reason": null,
+        }));
+        last_choices.push(json!({
+            "index": index,
+            "delta": {},
+            "finish_reason": choice["finish_reason"].as_str().unwrap_or("stop"),
+        }));
+    }
+    let mut first = base.clone();
+    first["choices"] = Value::Array(first_choices);
+    let mut last = base;
+    last["choices"] = Value::Array(last_choices);
+    if let Some(usage) = value.get("usage").filter(|u| !u.is_null()) {
+        last["usage"] = usage.clone();
+    }
+    vec![first, last]
+}
+
 impl Output {
     fn push(&mut self, bytes: &[u8]) -> Result<()> {
         if self.whole_json {
@@ -246,7 +306,9 @@ impl Output {
             }
             sdk::stream_head(200)?;
             self.started = true;
-            sdk::stream_event(&value)?;
+            for chunk in whole_json_chunks(&value, "chatcmpl-longcat") {
+                sdk::stream_event(&chunk)?;
+            }
             sdk::stream_bytes(b"data: [DONE]\n\n")?;
             self.done = true;
             return Ok(());
@@ -338,7 +400,8 @@ pub fn forward(params: &Value) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{first_event_error, has_event_boundary, SseTracker};
+    use super::{first_event_error, has_event_boundary, whole_json_chunks, SseTracker};
+    use agent2api_wasm_sdk::json;
 
     #[test]
     fn event_boundary_accepts_lf_and_crlf() {
@@ -432,5 +495,53 @@ mod tests {
         assert!(first_event_error(b"data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n").is_none());
         assert!(first_event_error(b"data: {\"error\":null,\"choices\":[]}\n\n").is_none());
         assert!(first_event_error(b"data: [DONE]\n\n").is_none());
+    }
+
+    #[test]
+    fn whole_json_chunks_converts_completion_with_reasoning_tool_calls_and_usage() {
+        let resp = json!({
+            "id": "chatcmpl-1",
+            "created": 123,
+            "model": "LongCat-2.6-Flash-Preview",
+            "choices": [{
+                "index": 0,
+                "finish_reason": "tool_calls",
+                "message": {
+                    "role": "assistant",
+                    "content": null,
+                    "reasoning": "thinking step",
+                    "tool_calls": [{ "id": "tc1", "type": "function", "function": { "name": "ping", "arguments": "{}" } }]
+                }
+            }],
+            "usage": { "prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15 }
+        });
+        let chunks = whole_json_chunks(&resp, "chatcmpl-longcat");
+        assert_eq!(chunks.len(), 2);
+        assert_eq!(chunks[0]["object"], "chat.completion.chunk");
+        assert_eq!(chunks[0]["choices"][0]["delta"]["reasoning_content"], "thinking step");
+        assert_eq!(chunks[0]["choices"][0]["delta"]["tool_calls"][0]["id"], "tc1");
+        assert!(chunks[0]["choices"][0]["delta"].get("content").is_none());
+        assert_eq!(chunks[1]["choices"][0]["finish_reason"], "tool_calls");
+        assert_eq!(chunks[1]["usage"]["total_tokens"], 15);
+    }
+
+    #[test]
+    fn whole_json_chunks_converts_text_completion_and_passes_existing_chunk_through() {
+        let text_resp = json!({
+            "object": "chat.completion",
+            "choices": [{ "index": 0, "message": { "role": "assistant", "content": "hello" }, "finish_reason": "stop" }]
+        });
+        let converted = whole_json_chunks(&text_resp, "chatcmpl-longcat");
+        assert_eq!(converted.len(), 2);
+        assert_eq!(converted[0]["id"], "chatcmpl-longcat");
+        assert_eq!(converted[0]["choices"][0]["delta"]["content"], "hello");
+        assert_eq!(converted[1]["choices"][0]["finish_reason"], "stop");
+
+        let already_chunk = json!({
+            "id": "c1",
+            "object": "chat.completion.chunk",
+            "choices": [{ "index": 0, "delta": { "content": "hi" }, "finish_reason": null }]
+        });
+        assert_eq!(whole_json_chunks(&already_chunk, "chatcmpl-longcat"), vec![already_chunk]);
     }
 }
