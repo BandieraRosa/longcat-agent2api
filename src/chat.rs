@@ -192,6 +192,11 @@ fn first_event_error(buffer: &[u8]) -> Option<Error> {
     None
 }
 
+fn has_event_boundary(buffer: &[u8]) -> bool {
+    buffer.windows(2).any(|pair| pair == b"\n\n")
+        || buffer.windows(4).any(|quad| quad == b"\r\n\r\n")
+}
+
 impl Output {
     fn push(&mut self, bytes: &[u8]) -> Result<()> {
         if self.whole_json {
@@ -209,7 +214,7 @@ impl Output {
         if self.buffer.len() > MAX_FIRST_EVENT {
             return Err(Error::http(502, "LongCat 首个流式事件超过大小限制").with_code("protocol_error"));
         }
-        let first_complete = self.buffer.windows(2).any(|pair| pair == b"\n\n");
+        let first_complete = has_event_boundary(&self.buffer);
         if first_complete || self.buffer.len() > 256 * 1024 {
             self.start()?;
         }
@@ -333,7 +338,15 @@ pub fn forward(params: &Value) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{first_event_error, SseTracker};
+    use super::{first_event_error, has_event_boundary, SseTracker};
+
+    #[test]
+    fn event_boundary_accepts_lf_and_crlf() {
+        assert!(has_event_boundary(b"data: ok\n\n"));
+        assert!(has_event_boundary(b"data: ok\r\n\r\n"));
+        assert!(!has_event_boundary(b"data: ok\r\n"));
+        assert!(!has_event_boundary(b"data: ok\n"));
+    }
 
     #[test]
     fn synthesizes_done_when_finish_seen_without_done_or_error() {
